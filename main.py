@@ -38,6 +38,12 @@ def get_readable_timestamp():
     now = datetime.now()
     return f"{now.day} {AYLAR[now.month-1]} {now.year} {now.strftime('%H:%M')}"
 
+import threading
+
+# --- GLOBAL LOG LOCK ---
+log_lock = threading.Lock()
+LOG_FILE = "ollama_trace.log"
+
 def ollama_request(prompt, label="LLM"):
     start_time = time.time()
     payload = {"model": MODEL_NAME, "prompt": prompt, "stream": False, "options": {"temperature": 0.0}}
@@ -47,13 +53,30 @@ def ollama_request(prompt, label="LLM"):
         output = res_json.get("response", "").strip()
         duration = time.time() - start_time
         
+        # Log dosyasına tam detayıyla yaz (Flux/Stream formatında)
+        with log_lock:
+            with open(LOG_FILE, "a", encoding="utf-8") as f:
+                f.write(f"{'='*80}\n")
+                f.write(f"ZAMAN: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+                f.write(f"ETİKET: {label}\n")
+                f.write(f"SÜRE: {duration:.2f} saniye\n")
+                f.write(f"{'-'*40} REQUEST {'-'*40}\n")
+                f.write(f"{prompt}\n")
+                f.write(f"{'-'*40} RESPONSE {'-'*40}\n")
+                f.write(f"{output}\n")
+                f.write(f"{'='*80}\n\n")
+
         p_summary = prompt.replace('\n', ' ')[:60]
         o_summary = output.replace('\n', ' ')[:80]
         print(f"    [LOG - {label}] Süre: {duration:.2f}sn | Prompt: {p_summary}... | Cevap: {o_summary}...")
         
         return output
     except Exception as e:
-        return f"Hata: {str(e)}"
+        error_msg = f"Hata: {str(e)}"
+        with log_lock:
+            with open(LOG_FILE, "a", encoding="utf-8") as f:
+                f.write(f"!!! HATA [{label}]: {error_msg}\n")
+        return error_msg
 
 def read_file_content(file_path):
     encodings = ['utf-8', 'windows-1254', 'latin-1']
